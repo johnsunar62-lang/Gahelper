@@ -1,0 +1,160 @@
+pip install google-generativeai openai requests python-dotenv moviepyGEMINI_API_KEY=your_key
+OPENAI_API_KEY=your_key
+RUNWAY_API_KEY=your_key
+ELEVENLABS_API_KEY=your_key
+VOICE_ID=your_voice_idimport os
+import time
+import requests
+import base64
+from moviepy.editor import *
+import google.generativeai as genai
+from openai import OpenAI
+from runwayml import RunwayML
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# Setup APIs
+genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
+openai_client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+runway = RunwayML(api_key=os.getenv("RUNWAY_API_KEY"))
+
+os.makedirs("output", exist_ok=True)
+
+# ---------------------------
+# 1️⃣ SCRIPT (Gemini)
+# ---------------------------
+def generate_script(topic):
+    model = genai.GenerativeModel('gemini-1.5-flash')
+    response = model.generate_content(
+        f"Write a short viral YouTube script about {topic}"
+    )
+    script = response.text
+
+    with open("output/script.txt", "w") as f:
+        f.write(script)
+
+    return script
+
+
+# ---------------------------
+# 2️⃣ IMAGE (OpenAI DALL·E)
+# ---------------------------
+def generate_image(prompt):
+    result = openai_client.images.generate(
+        model="gpt-image-1",
+        prompt=prompt,
+        size="1024x1024"
+    )
+
+    img_data = base64.b64decode(result.data[0].b64_json)
+
+    with open("output/thumb.png", "wb") as f:
+        f.write(img_data)
+
+    return "output/thumb.png"
+
+
+# ---------------------------
+# 3️⃣ VOICE (ElevenLabs)
+# ---------------------------
+def generate_voice(text):
+    url = f"https://api.elevenlabs.io/v1/text-to-speech/{os.getenv('VOICE_ID')}"
+
+    headers = {
+        "xi-api-key": os.getenv("ELEVENLABS_API_KEY"),
+        "Content-Type": "application/json"
+    }
+
+    data = {"text": text}
+
+    res = requests.post(url, json=data, headers=headers)
+
+    with open("output/voice.mp3", "wb") as f:
+        f.write(res.content)
+
+    return "output/voice.mp3"
+
+
+# ---------------------------
+# 4️⃣ VIDEO (Runway)
+# ---------------------------
+def generate_video(topic):
+    task = runway.image_to_video.create(
+        model='gen4.5',
+        prompt_text=f"Cinematic video of {topic}"
+    )
+    return task.id
+
+
+def wait_video(task_id):
+    while True:
+        task = runway.tasks.retrieve(task_id)
+
+        if task.status == "SUCCEEDED":
+            video_url = task.output[0]
+
+            video_data = requests.get(video_url).content
+            with open("output/video.mp4", "wb") as f:
+                f.write(video_data)
+
+            return "output/video.mp4"
+
+        elif task.status == "FAILED":
+            raise Exception("Video failed")
+
+        time.sleep(5)
+
+
+# ---------------------------
+# 5️⃣ COMBINE VIDEO + VOICE
+# ---------------------------
+def combine(video_path, audio_path):
+    video = VideoFileClip(video_path)
+    audio = AudioFileClip(audio_path)
+
+    final = video.set_audio(audio)
+    final.write_videofile("output/final_video.mp4")
+
+    return "output/final_video.mp4"
+
+
+# ---------------------------
+# 🚀 MAIN
+# ---------------------------
+def run_all():
+    topic = input("Enter topic: ")
+
+    print("🧠 Script...")
+    script = generate_script(topic)
+
+    print("🎨 Thumbnail...")
+    generate_image(f"Bright YouTube thumbnail about {topic}")
+
+    print("🔊 Voice...")
+    voice = generate_voice(script)
+
+    print("🎥 Video...")
+    task_id = generate_video(topic)
+
+    print("⏳ Waiting video...")
+    video = wait_video(task_id)
+
+    print("🎬 Combining...")
+    final = combine(video, voice)
+
+    print("✅ DONE:", final)
+
+
+if __name__ == "__main__":
+    run_all()Topic
+ ↓
+Script (Gemini)
+ ↓
+Thumbnail (OpenAI)
+ ↓
+Voice (ElevenLabs)
+ ↓
+Video (Runway)
+ ↓
+Final Video (moviepy)
